@@ -23,18 +23,18 @@ _log_ctx = ScraperLogContext("Rede", logger)
 # ║ O site mudou de endereço ou de layout? Edite SOMENTE este bloco.      ║
 # ╚═══════════════════════════════════════════════════════════════════════╝
 SITE = SiteConfig(
-    url="https://redestorrents.com/",
-    caminho_busca="index.php?busca=",
+    url="https://limpotorrents.com/",
+    caminho_busca="index.php?s=",
     paginacao="pagina/{}/",
     seletores={
         # --- Listagem e resultados de busca ---
-        "card": "a.cover-link, article.custom-card, .capa_lista",  # cada card de filme/série
+        "card": "h2 a, a.cover-link, article.custom-card, .capa_lista",  # cada card de filme/série
         "link_do_card": "a",                                      # link dentro do card
         "links_paginacao": "a[href*='pagina'], a[href], .pagination a, .wp-pagenavi a",
         # --- Página do filme/série ---
         "conteudo": "main, article, div.container, div.conteudo", # bloco principal da página
-        "informacoes": "div.info-pills, div#informacoes",         # bloco com a ficha (idioma, tamanho...)
-        "ficha_paragrafos": "div.info-pill, div#informacoes > p",
+        "informacoes": "p.info_movie, div.info-pills, div#informacoes",  # bloco com a ficha (idioma, tamanho...)
+        "ficha_paragrafos": "p.info_movie, div.info-pill, div#informacoes > p",
         "links_download": "div.download-list, div.download-row, div.apenas_itemprop",
     },
 )
@@ -79,6 +79,11 @@ class RedeScraper(BaseScraper):
     
     def _extract_search_results(self, doc: BeautifulSoup) -> List[str]:
         links = []
+        base_clean = self.base_url.rstrip('/').lower()
+        skip_fragments = (
+            'login.php', 'redirect=', '/pagina/', '/categoria/', '/genero/',
+            '/lancamentos/', '/filmes/', '/series/', '/animes/', '/pedidos/', '/contato/',
+        )
         for item in doc.select(SITE.seletores["card"]):
             href = None
             if item.name == 'a' and item.get('href'):
@@ -91,10 +96,12 @@ class RedeScraper(BaseScraper):
 
             if href:
                 href = href.strip()
-                if 'login.php' in href or 'redirect=' in href:
+                if not href or href.startswith('#') or any(frag in href.lower() for frag in skip_fragments):
                     continue
                 if not href.startswith('http'):
                     href = urljoin(self.base_url, href)
+                if href.rstrip('/').lower() == base_clean:
+                    continue
                 if href not in links:
                     links.append(href)
         return links
@@ -116,13 +123,8 @@ class RedeScraper(BaseScraper):
             if first_word not in STOP_WORDS:
                 variations.append(query_words[0])
 
-        token = self._get_search_token()
-
         for variation in variations:
-            if token:
-                search_url = f"{self.base_url}index.php?hp_bot_check=&token={token}&busca={quote_plus(variation)}"
-            else:
-                search_url = f"{self.base_url}{self.search_url}{quote_plus(variation)}"
+            search_url = f"{self.base_url}{self.search_url}{quote_plus(variation)}"
 
             doc = self.get_document(search_url, self.base_url)
             if not doc:
@@ -133,12 +135,12 @@ class RedeScraper(BaseScraper):
                 if link not in seen_urls:
                     links.append(link)
                     seen_urls.add(link)
-                    if len(links) >= 15:
+                    if len(links) >= 10:
                         break
-            if len(links) >= 15:
+            if links:
                 break
 
-        return links[:15]
+        return links[:10]
 
     def _get_torrents_from_page(self, link: str) -> List[Dict]:
         absolute_link = urljoin(self.base_url, link) if link and not link.startswith('http') else link
@@ -169,14 +171,39 @@ class RedeScraper(BaseScraper):
 
         clean_title = re.sub(r'(?i)\s+torrent\b.*', '', title_text).strip()
         clean_title = re.sub(r'\s*\(\d{4}\).*', '', clean_title).strip()
+        clean_title = re.sub(
+            r'(?i)\s+(?:dual\s+[áa]udio|dublado|legendado|nacional)\s*$',
+            '',
+            clean_title,
+        ).strip()
         if not clean_title:
             clean_title = re.sub(r'(?i)\bdownload\b', '', title_text).strip()
 
         original_title = ''
-        orig_elem = doc.select_one('.original-title, p.original-title')
-        if orig_elem:
-            orig_raw = orig_elem.get_text(strip=True)
-            original_title = re.sub(r'(?i)^filme\s+', '', orig_raw).strip()
+        imdb = ''
+        info_movie = doc.select_one('p.info_movie')
+        if info_movie:
+            for part in re.split(r'<br\s*/?>', str(info_movie), flags=re.IGNORECASE):
+                line_text = BeautifulSoup(part, 'html.parser').get_text(' ', strip=True)
+                line_text = re.sub(r'\s+', ' ', line_text).strip()
+                if not line_text:
+                    continue
+                if not original_title and re.search(r'(?i)^t[íi]tulo\s+original\s*:', line_text):
+                    original_title = re.sub(r'(?i)^t[íi]tulo\s+original\s*:\s*', '', line_text).strip()
+                elif not year and re.search(r'(?i)^ano\s+de\s+lan[çc]amento\s*:', line_text):
+                    ym = re.search(r'\b((?:19|20)\d{2})\b', line_text)
+                    if ym:
+                        year = ym.group(1)
+                elif not imdb and re.search(r'(?i)^imdb\s*:', line_text):
+                    im = re.search(r'(\d+(?:\.\d+)?)', line_text)
+                    if im:
+                        imdb = im.group(1)
+
+        if not original_title:
+            orig_elem = doc.select_one('.original-title, p.original-title')
+            if orig_elem:
+                orig_raw = orig_elem.get_text(strip=True)
+                original_title = re.sub(r'(?i)^filme\s+', '', orig_raw).strip()
 
         if not original_title:
             for p in doc.select(SITE.seletores["ficha_paragrafos"]):
@@ -203,7 +230,10 @@ class RedeScraper(BaseScraper):
         for name_elem in doc.select('.download-name'):
             audio_texts.append(name_elem.get_text(strip=True))
         for p in doc.select(SITE.seletores["ficha_paragrafos"]):
-            audio_texts.append(p.get_text(strip=True))
+            audio_texts.append(p.get_text(' ', strip=True))
+        for a_el in doc.select('a[href^="magnet:"]'):
+            if a_el.parent:
+                audio_texts.append(a_el.parent.get_text(' ', strip=True))
 
         audio_html_content = ' '.join(audio_texts) + ' ' + title_text
         from utils.parsing.audio_extraction import detect_audio_from_html
@@ -213,12 +243,12 @@ class RedeScraper(BaseScraper):
         legenda = extract_legenda_from_page(doc, scraper_type='rede')
         legend_info = determine_legend_info(legenda) if legenda else None
 
-        imdb = ''
-        for pill in doc.select('.info-pill'):
-            m = re.search(r'(\d+(?:\.\d+)?)\s*/\s*10', pill.get_text(strip=True))
-            if m:
-                imdb = m.group(1)
-                break
+        if not imdb:
+            for pill in doc.select('.info-pill'):
+                m = re.search(r'(\d+(?:\.\d+)?)\s*/\s*10', pill.get_text(strip=True))
+                if m:
+                    imdb = m.group(1)
+                    break
         if not imdb:
             from utils.parsing.imdb_extraction import extract_imdb_from_soup
             imdb = extract_imdb_from_soup(doc)
@@ -271,8 +301,48 @@ class RedeScraper(BaseScraper):
                     resolved = None
 
                 if resolved and resolved.startswith('magnet:'):
+                    parent_text = a.parent.get_text(' ', strip=True) if a.parent else ''
+                    if 'dn=' not in resolved.lower():
+                        dn_parts = [original_title or clean_title]
+                        if year and year not in (original_title or clean_title):
+                            dn_parts.append(year)
+                        if parent_text:
+                            cleaned_p = re.sub(
+                                r'(\d+)º?\s*AO\s*(\d+)º?\s*EPIS[ÓO]DIO',
+                                r'E\1-E\2',
+                                parent_text,
+                                flags=re.IGNORECASE,
+                            )
+                            cleaned_p = re.sub(
+                                r'(\d+)º?\s*EPIS[ÓO]DIO',
+                                r'E\1',
+                                cleaned_p,
+                                flags=re.IGNORECASE,
+                            )
+                            cleaned_p = re.sub(
+                                r'(?i)\b(?:magnet\s*link|download|torrent)\b',
+                                ' ',
+                                cleaned_p,
+                            ).strip()
+                            if cleaned_p:
+                                dn_parts.append(cleaned_p)
+                        dn_raw = re.sub(r'[^a-zA-Z0-9._-]+', '.', ' '.join(dn_parts)).strip('.')
+                        dn_raw = re.sub(r'\.{2,}', '.', dn_raw)
+                        if dn_raw:
+                            sep = '&' if '?' in resolved else '?'
+                            resolved = f"{resolved}{sep}dn={quote(dn_raw)}"
                     if resolved not in magnet_links:
                         magnet_links.append(resolved)
+                        row_sizes = find_sizes_from_text(parent_text) if parent_text else []
+                        if not row_sizes:
+                            xl_match = re.search(r'[?&]xl=(\d+)', resolved)
+                            if xl_match:
+                                xl_bytes = int(xl_match.group(1))
+                                if xl_bytes >= 1024 ** 3:
+                                    row_sizes = [f"{xl_bytes / (1024 ** 3):.2f} GB"]
+                                elif xl_bytes >= 1024 ** 2:
+                                    row_sizes = [f"{xl_bytes / (1024 ** 2):.0f} MB"]
+                        sizes.append(row_sizes[0] if row_sizes else '')
 
         if not magnet_links:
             return []

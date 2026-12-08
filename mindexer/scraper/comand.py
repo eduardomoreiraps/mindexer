@@ -22,17 +22,17 @@ _log_ctx = ScraperLogContext("Comand", logger)
 # ║ O site mudou de endereço ou de layout? Edite SOMENTE este bloco.      ║
 # ╚═══════════════════════════════════════════════════════════════════════╝
 SITE = SiteConfig(
-    url="https://www.comandoviafilmes.site/",
-    caminho_busca="?s=",
+    url="https://comandotorrents.to/",
+    caminho_busca="search/",
     paginacao="page/{}/",
     seletores={
         # --- Listagem e resultados de busca ---
         "card": "article, a.card",                    # cada card da listagem
-        "card_busca": "article.post, a.card",         # card nos resultados de busca
-        "link_do_card": "h2.entry-title a",           # link principal do card
+        "card_busca": "article.blog-view, article.post, article, a.card",  # card nos resultados de busca
+        "link_do_card": "h2.entry-title a, h2 a",     # link principal do card
         "link_do_card_alternativo": "header.entry-header h1.entry-title a, h1.entry-title a, header.entry-header a",
-        "link_busca": "header.entry-header h1.entry-title a",
-        "link_busca_alternativo": "h1.entry-title a, header.entry-header a",
+        "link_busca": "h2.entry-title a, header.entry-header h1.entry-title a, h2 a",
+        "link_busca_alternativo": "h1.entry-title a, header.entry-header a, h2 a",
         # --- Página do filme/série ---
         "artigo": "article",                          # bloco principal da página
         "titulo": "h1.entry-title, header.entry-header h1.entry-title, h1",

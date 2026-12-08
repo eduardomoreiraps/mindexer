@@ -2,6 +2,7 @@
 
 import html
 import re
+import time
 import logging
 from datetime import datetime
 from typing import List, Dict, Optional, Callable
@@ -62,28 +63,35 @@ class HdrTorrentsScraper(BaseScraper):
         return self._collect_post_links(doc)
 
     def _collect_post_links(self, doc: BeautifulSoup) -> List[str]:
-        links: List[str] = []
+        regular: List[str] = []
+        baixar: List[str] = []
         seen: set = set()
 
+        def _append(href: str) -> None:
+            if not href or href in seen or '/arquivo-' in href:
+                return
+            if '-torrent-download/' not in href:
+                return
+            full_url = urljoin(self.base_url, href)
+            seen.add(href)
+            if '/baixar-' in href:
+                baixar.append(full_url)
+            else:
+                regular.append(full_url)
+
         for a in doc.select(SITE.seletores["card"]):
-            href = (a.get('href') or '').strip()
-            if not href or href in seen:
-                continue
-            if '-torrent-download/' in href:
-                full_url = urljoin(self.base_url, href)
-                seen.add(href)
-                links.append(full_url)
+            _append((a.get('href') or '').strip())
 
         # Fallback genérico caso o seletor mude
-        if not links:
+        if not regular and not baixar:
             for a in doc.find_all('a', href=True):
-                href = a['href'].strip()
-                if '-torrent-download/' in href and href not in seen:
-                    full_url = urljoin(self.base_url, href)
-                    seen.add(href)
-                    links.append(full_url)
+                _append(a['href'].strip())
 
-        return links
+        return regular + baixar
+
+    def _search_variations(self, query: str) -> List[str]:
+        links = super()._search_variations(query)
+        return links[:5]
 
     def _filter_links_by_result_titles(self, doc: BeautifulSoup, links: List[str], query: str) -> List[str]:
         # Sonarr/Radarr pesquisam frequentemente com títulos originais em inglês,
@@ -98,9 +106,31 @@ class HdrTorrentsScraper(BaseScraper):
         skip_trackers: bool = False,
         skip_metadata: bool = False,
     ) -> List[Dict]:
-        return self._default_search(
-            query, filter_func, skip_trackers=skip_trackers, skip_metadata=skip_metadata
-        )
+        from utils.concurrency.scraper_helpers import normalize_query_for_flaresolverr
+
+        query = normalize_query_for_flaresolverr(query, self.use_flaresolverr)
+        self._active_search_query = query.strip() if query else ''
+        try:
+            links = self._search_variations(query)
+            links = self._filter_search_links_by_query_year(query, links)
+            links = self._filter_search_links_by_query_season(query, links)
+
+            all_torrents: List[Dict] = []
+            for idx, link in enumerate(links):
+                if idx > 0:
+                    time.sleep(0.4)
+                torrents = self._get_torrents_from_page(link)
+                if torrents:
+                    all_torrents.extend(torrents)
+
+            return self.enrich_torrents(
+                all_torrents,
+                filter_func=filter_func,
+                skip_trackers=skip_trackers,
+                skip_metadata=skip_metadata,
+            )
+        finally:
+            self._active_search_query = ''
 
     def get_page(self, page: str = '1', max_items: Optional[int] = None, is_test: bool = False) -> List[Dict]:
         return self._default_get_page(page, max_items, is_test=is_test)
