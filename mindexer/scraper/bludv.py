@@ -23,23 +23,24 @@ _log_ctx = ScraperLogContext("Bludv", logger)
 # ║ O site mudou de endereço ou de layout? Edite SOMENTE este bloco.      ║
 # ╚═══════════════════════════════════════════════════════════════════════╝
 SITE = SiteConfig(
-    url="https://www.flixtorrentshd.org/",
+    url="https://nerdtorrents.org/",
     caminho_busca="?s=",
     paginacao="page/{}/",
     seletores={
         # --- Página do filme/série ---
-        "titulo": "h1.cv-title, header.article-header h1, h1.entry-title, h1",
+        "titulo": "h1.title, h1.cv-title, header.article-header h1, h1.entry-title, h1",
         "conteudo": "div.cv-information, div.content",
         "conteudo_alternativo": "section.cv-content-box, div.entry-content",
         "artigo": "div.cv-single, article",
     },
 )
 # Cards de listagem/busca: testados nesta ordem, o primeiro que encontrar vence.
-_CARD_SELETORES = ('div.item', 'article.col', 'div.post', 'article.post', 'article', '.post')
+_CARD_SELETORES = ('main div.item', 'div.item', 'article.col', 'div.post', 'article.post', 'article', '.post')
 # Link dentro do card: testados nesta ordem.
 _LINK_DO_CARD_SELETORES = (
     'div.title > a',
     'div.title a',
+    'a.poster-link',
     'div.image > a',
     'header.entry-header h1.entry-title a',
     'h1.entry-title a',
@@ -411,7 +412,7 @@ class BludvScraper(BaseScraper):
                     audio_info = detect_audio_from_html(desc_text)
 
         btn_texts = []
-        for btn in doc.select('a.download-btn, .download-btn-text, .download-btn-label'):
+        for btn in doc.select('a.download-btn, .download-btn-text, .download-btn-label, a[href^="magnet:"]'):
             btn_text = btn.get_text(' ', strip=True)
             if btn_text:
                 btn_texts.append(btn_text)

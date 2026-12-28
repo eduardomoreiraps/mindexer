@@ -31,7 +31,7 @@ _log_ctx = ScraperLogContext("Starck", logger)
 # ║ O site mudou de endereço ou de layout? Edite SOMENTE este bloco.      ║
 # ╚═══════════════════════════════════════════════════════════════════════╝
 SITE = SiteConfig(
-    url="https://www.starckfilmes-v31.com/",
+    url="https://starckfilmes-v39.com/",
     caminho_busca="?s=",
     paginacao="page/{}/",
     seletores={

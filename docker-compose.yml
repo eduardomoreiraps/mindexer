@@ -3,7 +3,8 @@ name: mindexer
 services:
   mindexer:
     container_name: mindexer
-    image: ghcr.io/dflexy/dfindexer:latest
+    build: ./mindexer
+    image: mindexer:local
     restart: unless-stopped
     user: "0:0"
     ports:

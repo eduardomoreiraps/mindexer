@@ -24,7 +24,7 @@ _log_ctx = ScraperLogContext("TFilme", logger)
 # ║ O site mudou de endereço ou de layout? Edite SOMENTE este bloco.      ║
 # ╚═══════════════════════════════════════════════════════════════════════╝
 SITE = SiteConfig(
-    url="https://www.torrentfilmeshd1.org/",
+    url="https://www.torrentfilmeshd12.com/",
     caminho_busca="?s=",
     paginacao="genero/filmes/page/{}/",
     seletores={
